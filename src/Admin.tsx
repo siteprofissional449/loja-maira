@@ -22,6 +22,7 @@ export default function Admin({ products, setProducts }: AdminProps) {
   const [active, setActive] = useState<'dashboard' | 'products' | 'orders'>('dashboard')
   const [loginError, setLoginError] = useState('')
   const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([])
+  const [loadingCategories, setLoadingCategories] = useState(true)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState('')
   const [uploadingImage, setUploadingImage] = useState(false)
@@ -59,13 +60,20 @@ export default function Admin({ products, setProducts }: AdminProps) {
     if (!logged) return
 
     async function loadCategories() {
-      const { data } = await supabase
+      setLoadingCategories(true)
+      const { data, error } = await supabase
         .from('categories')
         .select('id, name')
         .eq('is_published', true)
         .order('sort_order')
 
-      if (data) setCategories(data.map((category) => ({ id: Number(category.id), name: category.name })))
+      if (error) {
+        setLoginError(`Não foi possível carregar as categorias: ${error.message}`)
+      } else if (data) {
+        setCategories(data.map((category) => ({ id: Number(category.id), name: category.name })))
+      }
+
+      setLoadingCategories(false)
     }
 
     loadCategories()
@@ -135,8 +143,8 @@ export default function Admin({ products, setProducts }: AdminProps) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
-    const categoryName = String(data.get('category'))
-    const category = categories.find((item) => item.name === categoryName)
+    const categoryName = String(data.get('category')).trim()
+    const category = await ensureCategory(categoryName)
     const priceInput = String(data.get('price')).replace(',', '.')
     const price = Number(priceInput)
 
@@ -146,7 +154,7 @@ export default function Admin({ products, setProducts }: AdminProps) {
     }
 
     if (!category) {
-      setLoginError('Selecione uma categoria válida antes de publicar.')
+      setLoginError('Não foi possível preparar a categoria selecionada no Supabase. Confira a tabela categories e as permissões administrativas.')
       return
     }
 
@@ -271,6 +279,43 @@ export default function Admin({ products, setProducts }: AdminProps) {
     return data.publicUrl
   }
 
+  async function ensureCategory(categoryName: string) {
+    const existing = categories.find((item) => item.name === categoryName)
+    if (existing) return existing
+
+    const { data: found } = await supabase
+      .from('categories')
+      .select('id, name')
+      .ilike('name', categoryName)
+      .eq('is_published', true)
+      .maybeSingle()
+
+    if (found) {
+      const category = { id: Number(found.id), name: found.name }
+      setCategories((current) => current.some((item) => item.id === category.id) ? current : [...current, category])
+      return category
+    }
+
+    const slug = categoryName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+
+    const { data: created, error } = await supabase
+      .from('categories')
+      .insert({ name: categoryName, slug, sort_order: categoryName === 'Roupas' ? 9 : 100, is_published: true })
+      .select('id, name')
+      .single()
+
+    if (error || !created) return null
+
+    const category = { id: Number(created.id), name: created.name }
+    setCategories((current) => [...current, category])
+    return category
+  }
+
   if (checkingSession) {
     return (
       <main className="admin-login-page">
@@ -344,13 +389,13 @@ export default function Admin({ products, setProducts }: AdminProps) {
               <form className="admin-card admin-product-form" onSubmit={addProduct}>
                 <h2>Novo produto</h2>
                 <label>Nome<input name="name" required placeholder="Ex: Colar Encanto" /></label>
-                <label>Categoria<select name="category">{categories.length > 0 ? categories.map((category) => <option key={category.id}>{category.name}</option>) : <><option>Acessórios</option><option>Roupas</option><option>Semijoias</option><option>Colares</option><option>Brincos</option><option>Anéis</option><option>Pulseiras</option></>}</select></label>
+                <label>Categoria<select name="category" required disabled={loadingCategories}>{loadingCategories ? <option value="">Carregando categorias...</option> : categories.length > 0 ? <><option value="" disabled>Selecione uma categoria</option>{categories.map((category) => <option key={category.id} value={category.name}>{category.name}</option>)}</> : <><option value="" disabled>Selecione uma categoria</option><option value="Acessórios">Acessórios</option><option value="Roupas">Roupas</option><option value="Semijoias">Semijoias</option><option value="Colares">Colares</option><option value="Brincos">Brincos</option><option value="Anéis">Anéis</option><option value="Pulseiras">Pulseiras</option></>}</select></label>
                 <label>Preço<input name="price" required placeholder="89.90" inputMode="decimal" /></label>
                 <label>URL da imagem<input name="image" placeholder="https://..." /></label>
                 <label>Ou selecione uma foto<input className="admin-file-input" name="imageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleImageSelection} /></label>
                 {imagePreview && <div className="admin-image-preview"><img src={imagePreview} alt="Prévia da imagem selecionada" /></div>}
                 {loginError && <p className="admin-error">{loginError}</p>}
-                <button className="admin-primary" type="submit" disabled={uploadingImage}>{uploadingImage ? 'Enviando foto...' : 'Adicionar produto'}</button>
+                <button className="admin-primary" type="submit" disabled={uploadingImage || loadingCategories}>{loadingCategories ? 'Carregando categorias...' : uploadingImage ? 'Enviando foto...' : 'Adicionar produto'}</button>
               </form>
               <div className="admin-card admin-product-list"><h2>Produtos cadastrados</h2>{products.map((product) => <div className="admin-product-row" key={product.id}><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.category}</small></span><b>{product.price}</b><button onClick={() => removeProduct(product)} aria-label={`Excluir ${product.name}`}>Excluir</button></div>)}</div>
             </div>
