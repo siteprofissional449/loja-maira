@@ -27,6 +27,7 @@ alter table public.products enable row level security;
 
 grant usage on schema public to anon, authenticated;
 grant usage, select on sequence public.categories_id_seq to authenticated;
+grant usage, select on sequence public.products_id_seq to authenticated;
 
 -- Público consulta somente categorias publicadas; autenticados podem consultar o cadastro completo pelas políticas RLS.
 revoke all on table public.categories from anon, authenticated;
