@@ -3,65 +3,6 @@ import Admin, { type Product } from './Admin'
 import { supabase } from './utils/supabase'
 import './App.css'
 
-const initialProducts: Product[] = [
-	{
-		id: 1,
-		name: 'Vestido Encanto',
-		category: 'Vestidos',
-		price: 'R$ 289,90',
-		image: 'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=900&q=85',
-	},
-	{
-		id: 2,
-		name: 'Blusa Serena',
-		category: 'Blusas',
-		price: 'R$ 129,90',
-		image: 'https://images.unsplash.com/photo-1564257577057-0b8f7f7b6f1d?auto=format&fit=crop&w=900&q=85',
-	},
-	{
-		id: 3,
-		name: 'Conjunto Étoile',
-		category: 'Conjuntos',
-		price: 'R$ 349,90',
-		image: 'https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=900&q=85',
-	},
-	{
-		id: 4,
-		name: 'Bolsa Clássica',
-		category: 'Acessórios',
-		price: 'R$ 219,90',
-		image: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85',
-	},
-	{
-		id: 5,
-		name: 'Colar Pérola',
-		category: 'Colares',
-		price: 'R$ 89,90',
-		image: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=900&q=85',
-	},
-	{
-		id: 6,
-		name: 'Brincos Luna',
-		category: 'Brincos',
-		price: 'R$ 79,90',
-		image: 'https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&w=900&q=85',
-	},
-	{
-		id: 7,
-		name: 'Anel Dourado',
-		category: 'Anéis',
-		price: 'R$ 69,90',
-		image: 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=900&q=85',
-	},
-	{
-		id: 8,
-		name: 'Pulseira Aurora',
-		category: 'Pulseiras',
-		price: 'R$ 99,90',
-		image: 'https://images.unsplash.com/photo-1611652022419-a9419f74343d?auto=format&fit=crop&w=900&q=85',
-	},
-]
-
 function Icon({
 	name,
 }: {
@@ -125,25 +66,24 @@ function App() {
 	const [searchOpen, setSearchOpen] = useState(false)
 	const [menuOpen, setMenuOpen] = useState(false)
 	const [route, setRoute] = useState(() => window.location.hash.slice(1) || 'inicio')
-	const [products, setProducts] = useState<Product[]>(() => {
-		try {
-			const saved = localStorage.getItem('mencantos-products')
-			return saved ? JSON.parse(saved) : initialProducts
-		} catch {
-			return initialProducts
-		}
-	})
+	const [products, setProducts] = useState<Product[]>([])
 
 	useEffect(() => {
+		localStorage.removeItem('mencantos-products')
+
 		async function loadSupabaseProducts() {
 			const { data, error } = await supabase
 				.from('products')
 				.select('id, name, price, image_url, is_published, categories(name)')
 				.eq('is_published', true)
+				.order('created_at', { ascending: false })
 
-			if (error || !data?.length) return
+			if (error) {
+				setProducts([])
+				return
+			}
 
-			const mapped = data.map((product) => {
+			const mapped = (data || []).map((product) => {
 				const categoryRelation = product.categories as { name?: string } | { name?: string }[] | null
 				const category = Array.isArray(categoryRelation)
 					? categoryRelation[0]?.name
@@ -163,6 +103,21 @@ function App() {
 		}
 
 		loadSupabaseProducts()
+
+		const channel = supabase
+			.channel('published-products')
+			.on('postgres_changes', {
+				event: '*',
+				schema: 'public',
+				table: 'products',
+			}, () => {
+				loadSupabaseProducts()
+			})
+			.subscribe()
+
+		return () => {
+			supabase.removeChannel(channel)
+		}
 	}, [])
 
 	const cartCount = cart.reduce((total, item) => total + item.quantity, 0)
@@ -194,10 +149,6 @@ function App() {
 		window.addEventListener('hashchange', handleRoute)
 		return () => window.removeEventListener('hashchange', handleRoute)
 	}, [])
-
-	useEffect(() => {
-		localStorage.setItem('mencantos-products', JSON.stringify(products))
-	}, [products])
 
 	useEffect(() => {
 		localStorage.setItem('mencantos-cart', JSON.stringify(cart))

@@ -145,6 +145,17 @@ export default function Admin({ products, setProducts }: AdminProps) {
       return
     }
 
+    if (!category) {
+      setLoginError('Selecione uma categoria válida antes de publicar.')
+      return
+    }
+
+    const productName = String(data.get('name')).trim()
+    if (!productName) {
+      setLoginError('Informe o nome do produto.')
+      return
+    }
+
     let imageUrl = String(data.get('image')).trim()
 
     if (imageFile) {
@@ -153,52 +164,40 @@ export default function Admin({ products, setProducts }: AdminProps) {
       imageUrl = uploadedUrl
     }
 
-    const nextLocal: Product = {
-      id: Date.now(),
-      name: String(data.get('name')),
+    if (!imageUrl) {
+      setLoginError('Informe uma URL ou selecione uma foto.')
+      return
+    }
+
+    const { data: created, error } = await supabase
+      .from('products')
+      .insert({
+        category_id: category.id,
+        name: productName,
+        price,
+        image_url: imageUrl,
+        is_published: true,
+        featured: false,
+      })
+      .select('id, name, price, image_url, category_id')
+      .single()
+
+    if (error || !created) {
+      setLoginError(`Não foi possível publicar no Supabase: ${error?.message || 'erro desconhecido'}`)
+      return
+    }
+
+    const createdProduct: Product = {
+      id: Number(created.id),
+      name: created.name,
       category: categoryName,
-      price: `R$ ${price.toFixed(2).replace('.', ',')}`,
-      image: imageUrl || 'https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=900&q=85',
-      categoryId: category?.id,
-      source: 'local',
+      price: `R$ ${Number(created.price).toFixed(2).replace('.', ',')}`,
+      image: created.image_url || imageUrl,
+      categoryId: Number(created.category_id),
+      source: 'supabase',
     }
 
-    if (category) {
-      const { data: created, error } = await supabase
-        .from('products')
-        .insert({
-          category_id: category.id,
-          name: nextLocal.name,
-          price,
-          image_url: nextLocal.image,
-          is_published: true,
-          featured: false,
-        })
-        .select('id, name, price, image_url, category_id')
-        .single()
-
-      if (!error && created) {
-        const createdProduct: Product = {
-          id: Number(created.id),
-          name: created.name,
-          category: categoryName,
-          price: `R$ ${Number(created.price).toFixed(2).replace('.', ',')}`,
-          image: created.image_url || nextLocal.image,
-          categoryId: Number(created.category_id),
-          source: 'supabase',
-        }
-        setProducts([...products, createdProduct])
-        form.reset()
-        setImageFile(null)
-        setImagePreview('')
-        setLoginError('')
-        return
-      }
-
-      setLoginError('Não foi possível salvar no Supabase. O produto foi mantido somente neste navegador.')
-    }
-
-    setProducts([...products, nextLocal])
+    setProducts([createdProduct, ...products])
     form.reset()
     setImageFile(null)
     setImagePreview('')
