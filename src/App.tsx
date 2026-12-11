@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Admin, { type Product } from './Admin'
+import { supabase } from './utils/supabase'
 import './App.css'
 
 const initialProducts: Product[] = [
@@ -110,8 +111,17 @@ function Icon({
 	)
 }
 
+type CartItem = Product & { quantity: number }
+
 function App() {
-	const [cartCount, setCartCount] = useState(0)
+	const [cart, setCart] = useState<CartItem[]>(() => {
+		try {
+			const saved = localStorage.getItem('mencantos-cart')
+			return saved ? JSON.parse(saved) : []
+		} catch {
+			return []
+		}
+	})
 	const [searchOpen, setSearchOpen] = useState(false)
 	const [menuOpen, setMenuOpen] = useState(false)
 	const [route, setRoute] = useState(() => window.location.hash.slice(1) || 'inicio')
@@ -125,6 +135,61 @@ function App() {
 	})
 
 	useEffect(() => {
+		async function loadSupabaseProducts() {
+			const { data, error } = await supabase
+				.from('products')
+				.select('id, name, price, image_url, is_published, categories(name)')
+				.eq('is_published', true)
+
+			if (error || !data?.length) return
+
+			const mapped = data.map((product) => {
+				const categoryRelation = product.categories as { name?: string } | { name?: string }[] | null
+				const category = Array.isArray(categoryRelation)
+					? categoryRelation[0]?.name
+					: categoryRelation?.name
+
+				return {
+					id: Number(product.id),
+					name: product.name,
+					category: category || 'Acessórios',
+					price: `R$ ${Number(product.price).toFixed(2).replace('.', ',')}`,
+					image: product.image_url || '',
+					source: 'supabase' as const,
+				}
+			})
+
+			setProducts(mapped)
+		}
+
+		loadSupabaseProducts()
+	}, [])
+
+	const cartCount = cart.reduce((total, item) => total + item.quantity, 0)
+
+	const addToCart = (product: Product) => {
+		setCart((current) => {
+			const existing = current.find((item) => item.id === product.id)
+			if (existing) {
+				return current.map((item) => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
+			}
+			return [...current, { ...product, quantity: 1 }]
+		})
+	}
+
+	const removeFromCart = (productId: number) => {
+		setCart((current) => current.filter((item) => item.id !== productId))
+	}
+
+	const changeQuantity = (productId: number, quantity: number) => {
+		if (quantity < 1) {
+			removeFromCart(productId)
+			return
+		}
+		setCart((current) => current.map((item) => item.id === productId ? { ...item, quantity } : item))
+	}
+
+	useEffect(() => {
 		const handleRoute = () => setRoute(window.location.hash.slice(1) || 'inicio')
 		window.addEventListener('hashchange', handleRoute)
 		return () => window.removeEventListener('hashchange', handleRoute)
@@ -134,12 +199,16 @@ function App() {
 		localStorage.setItem('mencantos-products', JSON.stringify(products))
 	}, [products])
 
+	useEffect(() => {
+		localStorage.setItem('mencantos-cart', JSON.stringify(cart))
+	}, [cart])
+
 	if (route === 'admin') {
 		return <Admin products={products} setProducts={setProducts} />
 	}
 
 	if (!['inicio', 'home'].includes(route)) {
-		return <StorePage route={route} products={products} cartCount={cartCount} addToCart={() => setCartCount((count) => count + 1)} />
+		return <StorePage route={route} products={products} cart={cart} cartCount={cartCount} addToCart={addToCart} removeFromCart={removeFromCart} changeQuantity={changeQuantity} />
 	}
 
 	return (
@@ -302,7 +371,7 @@ function App() {
 									<button
 										type="button"
 										className="quick-add"
-										onClick={() => setCartCount((count) => count + 1)}
+										onClick={() => addToCart(product)}
 									>
 										Adicionar ao carrinho
 									</button>
@@ -412,13 +481,54 @@ function PublicFooter() {
 	)
 }
 
-function StorePage({ route, products, cartCount, addToCart }: { route: string; products: Product[]; cartCount: number; addToCart: () => void }) {
+function StorePage({ route, products, cart, cartCount, addToCart, removeFromCart, changeQuantity }: { route: string; products: Product[]; cart: CartItem[]; cartCount: number; addToCart: (product: Product) => void; removeFromCart: (productId: number) => void; changeQuantity: (productId: number, quantity: number) => void }) {
 	if (route === 'conta') {
 		return <div className="store"><PublicHeader cartCount={cartCount} /><main className="account-page"><form className="account-card"><p className="eyebrow">Minha conta</p><h1>Entre na sua conta</h1><label>E-mail<input type="email" placeholder="seu@email.com" /></label><label>Senha<input type="password" placeholder="Sua senha" /></label><button type="submit">Entrar</button><a href="#conta">Criar uma conta</a></form></main><PublicFooter /></div>
 	}
 
 	if (route === 'carrinho') {
-		return <div className="store"><PublicHeader cartCount={cartCount} /><main className="cart-page"><div className="page-heading"><p className="eyebrow">Sua seleção</p><h1>Carrinho</h1></div><div className="cart-card"><h2>{cartCount ? `${cartCount} produto(s) no carrinho` : 'Seu carrinho está vazio'}</h2><p>{cartCount ? 'Finalize seu pedido pelo WhatsApp.' : 'Explore nossos produtos e adicione seus favoritos.'}</p>{cartCount > 0 && <a className="catalog-button" href="https://wa.me/5571993002557?text=Olá!%20Gostaria%20de%20finalizar%20meu%20pedido." target="_blank" rel="noreferrer">Finalizar pelo WhatsApp</a>}<a className="catalog-secondary" href="#novidades">Continuar comprando</a></div></main><PublicFooter /></div>
+		const parsePrice = (price: string) => Number(price.replace('R$ ', '').replace('.', '').replace(',', '.'))
+		const total = cart.reduce((sum, item) => sum + parsePrice(item.price) * item.quantity, 0)
+		const message = encodeURIComponent(`Olá! Gostaria de finalizar meu pedido:\n${cart.map((item) => `${item.quantity}x ${item.name} - ${item.price}`).join('\n')}\nTotal: R$ ${total.toFixed(2).replace('.', ',')}`)
+
+		return (
+			<div className="store">
+				<PublicHeader cartCount={cartCount} />
+				<main className="cart-page">
+					<div className="page-heading"><p className="eyebrow">Sua seleção</p><h1>Carrinho</h1></div>
+					<div className="cart-card cart-card-filled">
+						<h2>{cartCount ? `${cartCount} produto(s) no carrinho` : 'Seu carrinho está vazio'}</h2>
+						{cart.length === 0 ? (
+							<>
+								<p>Explore nossos produtos e adicione seus favoritos.</p>
+								<a className="catalog-secondary" href="#novidades">Continuar comprando</a>
+							</>
+						) : (
+							<>
+								<div className="cart-items">
+									{cart.map((item) => (
+										<article className="cart-item" key={item.id}>
+											<img src={item.image} alt={item.name} />
+											<div className="cart-item-info"><h3>{item.name}</h3><strong>{item.price}</strong></div>
+											<div className="cart-quantity">
+												<button type="button" aria-label={`Diminuir quantidade de ${item.name}`} onClick={() => changeQuantity(item.id, item.quantity - 1)}>−</button>
+												<span>{item.quantity}</span>
+												<button type="button" aria-label={`Aumentar quantidade de ${item.name}`} onClick={() => changeQuantity(item.id, item.quantity + 1)}>+</button>
+											</div>
+											<button type="button" className="cart-remove" onClick={() => removeFromCart(item.id)}>Remover</button>
+										</article>
+									))}
+								</div>
+								<div className="cart-total"><span>Total</span><strong>R$ {total.toFixed(2).replace('.', ',')}</strong></div>
+								<a className="catalog-button" href={`https://wa.me/5571993002557?text=${message}`} target="_blank" rel="noreferrer">Finalizar pelo WhatsApp</a>
+								<a className="catalog-secondary" href="#novidades">Continuar comprando</a>
+							</>
+						)}
+					</div>
+				</main>
+				<PublicFooter />
+			</div>
+		)
 	}
 
 	const categoryNames: Record<string, string> = { vestidos: 'Vestidos', blusas: 'Blusas', conjuntos: 'Conjuntos', acessorios: 'Acessórios', sale: 'Promoções' }
@@ -435,7 +545,7 @@ function StorePage({ route, products, cartCount, addToCart }: { route: string; p
 			<main className="catalog-page">
 				<div className="page-heading"><p className="eyebrow">M Encantos Acessórios</p><h1>{title}</h1><p>Peças escolhidas para acompanhar todos os seus momentos.</p></div>
 				<div className="catalog-grid">
-					{filtered.map((product) => <article className="product-card" key={product.id}><div className="product-image"><img src={product.image} alt={product.name} /><button className="quick-add" onClick={addToCart}>Adicionar ao carrinho</button></div><p className="product-category">{product.category}</p><div className="product-info"><h3>{product.name}</h3><strong>{product.price}</strong></div></article>)}
+					{filtered.map((product) => <article className="product-card" key={product.id}><div className="product-image"><img src={product.image} alt={product.name} /><button className="quick-add" onClick={() => addToCart(product)}>Adicionar ao carrinho</button></div><p className="product-category">{product.category}</p><div className="product-info"><h3>{product.name}</h3><strong>{product.price}</strong></div></article>)}
 					{filtered.length === 0 && <p className="empty-category">Nenhum produto encontrado nesta categoria.</p>}
 				</div>
 			</main>

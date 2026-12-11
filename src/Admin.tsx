@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { supabase } from './utils/supabase'
 
 export type Product = {
   id: number
@@ -6,6 +7,8 @@ export type Product = {
   category: string
   price: string
   image: string
+  categoryId?: number
+  source?: 'local' | 'supabase'
 }
 
 interface AdminProps {
@@ -14,47 +17,183 @@ interface AdminProps {
 }
 
 export default function Admin({ products, setProducts }: AdminProps) {
-  const [logged, setLogged] = useState(() => sessionStorage.getItem('mencantos-admin') === 'true')
+  const [logged, setLogged] = useState(false)
+  const [checkingSession, setCheckingSession] = useState(true)
   const [active, setActive] = useState<'dashboard' | 'products' | 'orders'>('dashboard')
   const [loginError, setLoginError] = useState('')
+  const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([])
 
-  function handleLogin(event: FormEvent<HTMLFormElement>) {
+  async function checkAdminSession() {
+    const { data: { session } } = await supabase.auth.getSession()
+
+    if (!session?.user) {
+      setLogged(false)
+      setCheckingSession(false)
+      return
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', session.user.id)
+      .maybeSingle()
+
+    setLogged(profile?.role === 'admin')
+    setCheckingSession(false)
+  }
+
+  useEffect(() => {
+    checkAdminSession()
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      checkAdminSession()
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (!logged) return
+
+    async function loadCategories() {
+      const { data } = await supabase
+        .from('categories')
+        .select('id, name')
+        .eq('is_published', true)
+        .order('sort_order')
+
+      if (data) setCategories(data.map((category) => ({ id: Number(category.id), name: category.name })))
+    }
+
+    loadCategories()
+  }, [logged])
+
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const email = String(data.get('email'))
     const password = String(data.get('password'))
 
-    if (email === 'admin@mencantos.com' && password === '123456') {
-      sessionStorage.setItem('mencantos-admin', 'true')
-      setLogged(true)
-      setLoginError('')
-    } else {
+    const { data: authData, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    })
+
+    if (error || !authData.user) {
+      await supabase.auth.signOut()
       setLoginError('E-mail ou senha incorretos.')
+      return
     }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', authData.user.id)
+      .maybeSingle()
+
+    if (profile?.role !== 'admin') {
+      await supabase.auth.signOut()
+      setLogged(false)
+      setLoginError('Esta conta não possui acesso administrativo.')
+      return
+    }
+
+    setLogged(true)
+    setLoginError('')
   }
 
-  function logout() {
-    sessionStorage.removeItem('mencantos-admin')
+  async function logout() {
+    await supabase.auth.signOut()
     setLogged(false)
   }
 
-  function addProduct(event: FormEvent<HTMLFormElement>) {
+  async function addProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
-    const next: Product = {
+    const categoryName = String(data.get('category'))
+    const category = categories.find((item) => item.name === categoryName)
+    const priceInput = String(data.get('price')).replace(',', '.')
+    const price = Number(priceInput)
+
+    if (!Number.isFinite(price) || price < 0) {
+      setLoginError('Informe um preço válido.')
+      return
+    }
+
+    const nextLocal: Product = {
       id: Date.now(),
       name: String(data.get('name')),
-      category: String(data.get('category')),
-      price: `R$ ${String(data.get('price')).replace('.', ',')}`,
+      category: categoryName,
+      price: `R$ ${price.toFixed(2).replace('.', ',')}`,
       image: String(data.get('image')) || 'https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=900&q=85',
+      categoryId: category?.id,
+      source: 'local',
     }
-    setProducts([...products, next])
+
+    if (category) {
+      const { data: created, error } = await supabase
+        .from('products')
+        .insert({
+          category_id: category.id,
+          name: nextLocal.name,
+          price,
+          image_url: nextLocal.image,
+          is_published: true,
+          featured: false,
+        })
+        .select('id, name, price, image_url, category_id')
+        .single()
+
+      if (!error && created) {
+        const createdProduct: Product = {
+          id: Number(created.id),
+          name: created.name,
+          category: categoryName,
+          price: `R$ ${Number(created.price).toFixed(2).replace('.', ',')}`,
+          image: created.image_url || nextLocal.image,
+          categoryId: Number(created.category_id),
+          source: 'supabase',
+        }
+        setProducts([...products, createdProduct])
+        form.reset()
+        setLoginError('')
+        return
+      }
+
+      setLoginError('Não foi possível salvar no Supabase. O produto foi mantido somente neste navegador.')
+    }
+
+    setProducts([...products, nextLocal])
     form.reset()
   }
 
-  function removeProduct(id: number) {
-    setProducts(products.filter((product) => product.id !== id))
+  async function removeProduct(product: Product) {
+    if (product.source === 'supabase') {
+      const { error } = await supabase
+        .from('products')
+        .delete()
+        .eq('id', product.id)
+
+      if (error) {
+        setLoginError('Não foi possível excluir o produto no Supabase.')
+        return
+      }
+    }
+
+    setProducts(products.filter((item) => item.id !== product.id))
+  }
+
+  if (checkingSession) {
+    return (
+      <main className="admin-login-page">
+        <div className="admin-login-card">
+          <p className="eyebrow">Área administrativa</p>
+          <h1>M Encantos</h1>
+          <p>Verificando acesso...</p>
+        </div>
+      </main>
+    )
   }
 
   if (!logged) {
@@ -66,7 +205,7 @@ export default function Admin({ products, setProducts }: AdminProps) {
           <p>Entre para gerenciar a loja.</p>
           <label>
             E-mail
-            <input name="email" type="email" placeholder="admin@mencantos.com" required />
+            <input name="email" type="email" placeholder="guerrarogerio9@gmail.com" required />
           </label>
           <label>
             Senha
@@ -118,12 +257,12 @@ export default function Admin({ products, setProducts }: AdminProps) {
               <form className="admin-card admin-product-form" onSubmit={addProduct}>
                 <h2>Novo produto</h2>
                 <label>Nome<input name="name" required placeholder="Ex: Colar Encanto" /></label>
-                <label>Categoria<select name="category"><option>Acessórios</option><option>Semijoias</option><option>Colares</option><option>Brincos</option><option>Anéis</option><option>Pulseiras</option></select></label>
+                <label>Categoria<select name="category">{categories.length > 0 ? categories.map((category) => <option key={category.id}>{category.name}</option>) : <><option>Acessórios</option><option>Semijoias</option><option>Colares</option><option>Brincos</option><option>Anéis</option><option>Pulseiras</option></>}</select></label>
                 <label>Preço<input name="price" required placeholder="89.90" /></label>
                 <label>URL da imagem<input name="image" placeholder="https://..." /></label>
                 <button className="admin-primary" type="submit">Adicionar produto</button>
               </form>
-              <div className="admin-card admin-product-list"><h2>Produtos cadastrados</h2>{products.map((product) => <div className="admin-product-row" key={product.id}><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.category}</small></span><b>{product.price}</b><button onClick={() => removeProduct(product.id)} aria-label={`Excluir ${product.name}`}>Excluir</button></div>)}</div>
+              <div className="admin-card admin-product-list"><h2>Produtos cadastrados</h2>{products.map((product) => <div className="admin-product-row" key={product.id}><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.category}</small></span><b>{product.price}</b><button onClick={() => removeProduct(product)} aria-label={`Excluir ${product.name}`}>Excluir</button></div>)}</div>
             </div>
           </>
         )}
