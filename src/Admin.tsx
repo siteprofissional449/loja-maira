@@ -81,17 +81,38 @@ export default function Admin({ products, setProducts }: AdminProps) {
 
     if (error || !authData.user) {
       await supabase.auth.signOut()
-      setLoginError('E-mail ou senha incorretos.')
+
+      if (error?.code === 'email_not_confirmed') {
+        setLoginError('Confirme o e-mail no Supabase antes de entrar.')
+      } else if (error?.code === 'invalid_credentials') {
+        setLoginError('E-mail ou senha incorretos. Confira a senha criada no Supabase.')
+      } else {
+        setLoginError(error?.message || 'Não foi possível acessar o Supabase.')
+      }
       return
     }
 
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('role')
       .eq('id', authData.user.id)
       .maybeSingle()
 
-    if (profile?.role !== 'admin') {
+    if (profileError) {
+      await supabase.auth.signOut()
+      setLogged(false)
+      setLoginError('Não foi possível verificar o perfil administrativo no Supabase.')
+      return
+    }
+
+    if (!profile) {
+      await supabase.auth.signOut()
+      setLogged(false)
+      setLoginError('Perfil administrativo não encontrado. Configure a conta no Supabase.')
+      return
+    }
+
+    if (profile.role !== 'admin') {
       await supabase.auth.signOut()
       setLogged(false)
       setLoginError('Esta conta não possui acesso administrativo.')
