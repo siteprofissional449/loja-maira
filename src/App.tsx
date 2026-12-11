@@ -243,6 +243,7 @@ function App() {
 					<a href="#novidades">Novidades</a>
 					<a href="#vestidos">Vestidos</a>
 					<a href="#blusas">Blusas</a>
+					<a href="#roupas">Roupas</a>
 					<a href="#acessorios">Acessórios</a>
 					<a className="sale-link" href="#sale">
 						Sale
@@ -412,7 +413,7 @@ function App() {
 							cada momento com leveza.
 						</p>
 						<a className="text-link" href="#colecao">
-							Explorar a coleção <Icon name="arrow" />
+						Explorar a coleção <Icon name="arrow" />
 						</a>
 					</div>
 				</section>
@@ -456,6 +457,7 @@ function PublicHeader({ cartCount }: { cartCount: number }) {
 					<a href="#novidades">Novidades</a>
 					<a href="#vestidos">Vestidos</a>
 					<a href="#blusas">Blusas</a>
+					<a href="#roupas">Roupas</a>
 					<a href="#acessorios">Acessórios</a>
 					<a className="sale-link" href="#sale">Sale</a>
 				</nav>
@@ -531,7 +533,7 @@ function StorePage({ route, products, cart, cartCount, addToCart, removeFromCart
 		)
 	}
 
-	const categoryNames: Record<string, string> = { vestidos: 'Vestidos', blusas: 'Blusas', conjuntos: 'Conjuntos', acessorios: 'Acessórios', sale: 'Promoções' }
+	const categoryNames: Record<string, string> = { vestidos: 'Vestidos', blusas: 'Blusas', roupas: 'Roupas', conjuntos: 'Conjuntos', acessorios: 'Acessórios', sale: 'Promoções' }
 	const title = route === 'novidades' ? 'Novidades' : categoryNames[route] || 'Todos os produtos'
 	const filtered = route === 'novidades' || route === 'todos'
 		? products

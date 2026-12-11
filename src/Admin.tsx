@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { supabase } from './utils/supabase'
 
 export type Product = {
@@ -22,6 +22,9 @@ export default function Admin({ products, setProducts }: AdminProps) {
   const [active, setActive] = useState<'dashboard' | 'products' | 'orders'>('dashboard')
   const [loginError, setLoginError] = useState('')
   const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([])
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState('')
+  const [uploadingImage, setUploadingImage] = useState(false)
 
   async function checkAdminSession() {
     const { data: { session } } = await supabase.auth.getSession()
@@ -101,7 +104,7 @@ export default function Admin({ products, setProducts }: AdminProps) {
     if (profileError) {
       await supabase.auth.signOut()
       setLogged(false)
-      setLoginError('Não foi possível verificar o perfil administrativo no Supabase.')
+      setLoginError(`Não foi possível verificar o perfil administrativo no Supabase: ${profileError.message}`)
       return
     }
 
@@ -142,12 +145,20 @@ export default function Admin({ products, setProducts }: AdminProps) {
       return
     }
 
+    let imageUrl = String(data.get('image')).trim()
+
+    if (imageFile) {
+      const uploadedUrl = await uploadProductImage(imageFile)
+      if (!uploadedUrl) return
+      imageUrl = uploadedUrl
+    }
+
     const nextLocal: Product = {
       id: Date.now(),
       name: String(data.get('name')),
       category: categoryName,
       price: `R$ ${price.toFixed(2).replace('.', ',')}`,
-      image: String(data.get('image')) || 'https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=900&q=85',
+      image: imageUrl || 'https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=900&q=85',
       categoryId: category?.id,
       source: 'local',
     }
@@ -178,6 +189,8 @@ export default function Admin({ products, setProducts }: AdminProps) {
         }
         setProducts([...products, createdProduct])
         form.reset()
+        setImageFile(null)
+        setImagePreview('')
         setLoginError('')
         return
       }
@@ -187,6 +200,9 @@ export default function Admin({ products, setProducts }: AdminProps) {
 
     setProducts([...products, nextLocal])
     form.reset()
+    setImageFile(null)
+    setImagePreview('')
+    setLoginError('')
   }
 
   async function removeProduct(product: Product) {
@@ -203,6 +219,57 @@ export default function Admin({ products, setProducts }: AdminProps) {
     }
 
     setProducts(products.filter((item) => item.id !== product.id))
+  }
+
+  function handleImageSelection(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] || null
+
+    if (!file) {
+      setImageFile(null)
+      setImagePreview('')
+      return
+    }
+
+    if (!file.type.startsWith('image/')) {
+      setLoginError('Selecione um arquivo de imagem válido.')
+      event.target.value = ''
+      return
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setLoginError('A imagem deve ter no máximo 5 MB.')
+      event.target.value = ''
+      return
+    }
+
+    setLoginError('')
+    setImageFile(file)
+    setImagePreview(URL.createObjectURL(file))
+  }
+
+  async function uploadProductImage(file: File) {
+    setUploadingImage(true)
+    const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+    const safeExtension = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(extension) ? extension : 'jpg'
+    const path = `products/${Date.now()}-${Math.random().toString(36).slice(2)}.${safeExtension}`
+
+    const { error } = await supabase.storage
+      .from('product-images')
+      .upload(path, file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: file.type,
+      })
+
+    setUploadingImage(false)
+
+    if (error) {
+      setLoginError(`Não foi possível enviar a imagem: ${error.message}`)
+      return null
+    }
+
+    const { data } = supabase.storage.from('product-images').getPublicUrl(path)
+    return data.publicUrl
   }
 
   if (checkingSession) {
@@ -278,10 +345,13 @@ export default function Admin({ products, setProducts }: AdminProps) {
               <form className="admin-card admin-product-form" onSubmit={addProduct}>
                 <h2>Novo produto</h2>
                 <label>Nome<input name="name" required placeholder="Ex: Colar Encanto" /></label>
-                <label>Categoria<select name="category">{categories.length > 0 ? categories.map((category) => <option key={category.id}>{category.name}</option>) : <><option>Acessórios</option><option>Semijoias</option><option>Colares</option><option>Brincos</option><option>Anéis</option><option>Pulseiras</option></>}</select></label>
-                <label>Preço<input name="price" required placeholder="89.90" /></label>
+                <label>Categoria<select name="category">{categories.length > 0 ? categories.map((category) => <option key={category.id}>{category.name}</option>) : <><option>Acessórios</option><option>Roupas</option><option>Semijoias</option><option>Colares</option><option>Brincos</option><option>Anéis</option><option>Pulseiras</option></>}</select></label>
+                <label>Preço<input name="price" required placeholder="89.90" inputMode="decimal" /></label>
                 <label>URL da imagem<input name="image" placeholder="https://..." /></label>
-                <button className="admin-primary" type="submit">Adicionar produto</button>
+                <label>Ou selecione uma foto<input className="admin-file-input" name="imageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleImageSelection} /></label>
+                {imagePreview && <div className="admin-image-preview"><img src={imagePreview} alt="Prévia da imagem selecionada" /></div>}
+                {loginError && <p className="admin-error">{loginError}</p>}
+                <button className="admin-primary" type="submit" disabled={uploadingImage}>{uploadingImage ? 'Enviando foto...' : 'Adicionar produto'}</button>
               </form>
               <div className="admin-card admin-product-list"><h2>Produtos cadastrados</h2>{products.map((product) => <div className="admin-product-row" key={product.id}><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.category}</small></span><b>{product.price}</b><button onClick={() => removeProduct(product)} aria-label={`Excluir ${product.name}`}>Excluir</button></div>)}</div>
             </div>

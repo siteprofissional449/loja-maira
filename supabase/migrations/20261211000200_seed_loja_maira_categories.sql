@@ -10,7 +10,8 @@ values
   ('Colares', 'colares', 5, true),
   ('Brincos', 'brincos', 6, true),
   ('Anéis', 'aneis', 7, true),
-  ('Pulseiras', 'pulseiras', 8, true)
+  ('Pulseiras', 'pulseiras', 8, true),
+  ('Roupas', 'roupas', 9, true)
 on conflict (slug) do update
 set
   name = excluded.name,
