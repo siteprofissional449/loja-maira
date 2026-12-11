@@ -280,40 +280,47 @@ export default function Admin({ products, setProducts }: AdminProps) {
   }
 
   async function ensureCategory(categoryName: string) {
-    const existing = categories.find((item) => item.name === categoryName)
+    if (!categoryName) {
+      setLoginError('Selecione uma categoria antes de publicar.')
+      return null
+    }
+
+    const normalizedName = categoryName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+    const existing = categories.find((item) =>
+      item.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === normalizedName
+    )
     if (existing) return existing
 
-    const { data: found } = await supabase
+    const { data: foundByName, error: nameError } = await supabase
       .from('categories')
       .select('id, name')
-      .ilike('name', categoryName)
+      .ilike('name', `%${categoryName}%`)
       .eq('is_published', true)
+      .limit(1)
       .maybeSingle()
 
-    if (found) {
-      const category = { id: Number(found.id), name: found.name }
+    if (foundByName) {
+      const category = { id: Number(foundByName.id), name: foundByName.name }
       setCategories((current) => current.some((item) => item.id === category.id) ? current : [...current, category])
       return category
     }
 
-    const slug = categoryName
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '')
-
-    const { data: created, error } = await supabase
+    const slug = normalizedName.replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+    const { data: foundBySlug, error: slugError } = await supabase
       .from('categories')
-      .insert({ name: categoryName, slug, sort_order: categoryName === 'Roupas' ? 9 : 100, is_published: true })
       .select('id, name')
-      .single()
+      .eq('slug', slug)
+      .eq('is_published', true)
+      .maybeSingle()
 
-    if (error || !created) return null
+    if (foundBySlug) {
+      const category = { id: Number(foundBySlug.id), name: foundBySlug.name }
+      setCategories((current) => current.some((item) => item.id === category.id) ? current : [...current, category])
+      return category
+    }
 
-    const category = { id: Number(created.id), name: created.name }
-    setCategories((current) => [...current, category])
-    return category
+    setLoginError(`Categoria não encontrada no Supabase: ${nameError?.message || slugError?.message || `não existe “${categoryName}”`}`)
+    return null
   }
 
   if (checkingSession) {
