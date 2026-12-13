@@ -3,6 +3,8 @@ import Admin, { type Product } from './Admin'
 import { supabase } from './utils/supabase'
 import './App.css'
 
+const STORE_PRODUCTION_URL = 'https://loja-maira.vercel.app'
+
 function Icon({
 	name,
 }: {
@@ -489,7 +491,10 @@ function ClientRegistration() {
 		const { data: authData, error: signUpError } = await supabase.auth.signUp({
 			email,
 			password,
-			options: { data: { full_name: fullName } },
+			options: {
+				data: { full_name: fullName },
+				emailRedirectTo: `${STORE_PRODUCTION_URL}/#conta`,
+			},
 		})
 
 		if (signUpError) {
