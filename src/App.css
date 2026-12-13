@@ -257,7 +257,7 @@ body {
       rgba(238, 231, 223, 0.05),
       rgba(238, 231, 223, 0)
     ),
-    url('https://images.pexels.com/photos/30110289/pexels-photo-30110289.jpeg?auto=compress&cs=tinysrgb&w=1400')
+    url('./assets/new-collection.jpg')
       center 28%/cover;
   position: relative;
 }
