@@ -1066,6 +1066,22 @@ footer p:last-child {
   color: #fff;
 }
 
+.customer-delete-button {
+  justify-self: end;
+  margin-top: 6px;
+  border: 1px solid #b45f52;
+  border-radius: 8px;
+  background: #fff;
+  color: #9e4638;
+  padding: 7px 10px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.customer-delete-button:hover {
+  background: #fbeeea;
+}
+
 @media (max-width: 620px) {
   .cart-card-filled {
     width: 100%;

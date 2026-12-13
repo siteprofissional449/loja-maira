@@ -525,7 +525,8 @@ function ClientRegistration() {
 			return
 		}
 
-		const userId = authData.session?.user?.id || null
+		const { data: sessionData } = await supabase.auth.getSession()
+		const userId = sessionData.session?.user?.id || null
 		const { error: customerError } = await supabase
 			.from('customers')
 			.insert({

@@ -446,6 +446,24 @@ export default function Admin({ products, setProducts }: AdminProps) {
     setCustomerSales((current) => current.map((sale) => sale.id === saleId ? { ...sale, payment_status: paymentStatus } : sale))
   }
 
+  async function deleteCustomer(customer: Customer) {
+    const confirmed = window.confirm(`Excluir o cliente "${customer.full_name}"? O histórico de vendas será preservado.`)
+    if (!confirmed) return
+
+    const { error } = await supabase
+      .from('customers')
+      .delete()
+      .eq('id', customer.id)
+
+    if (error) {
+      setLoginError(`Não foi possível excluir o cliente: ${error.message}`)
+      return
+    }
+
+    setCustomers((current) => current.filter((item) => item.id !== customer.id))
+    setLoginError('')
+  }
+
   if (checkingSession) {
     return (
       <main className="admin-login-page">
@@ -584,6 +602,13 @@ export default function Admin({ products, setProducts }: AdminProps) {
                         <div>
                           <span>{sales.length} compra(s)</span>
                           <b>Pendente: {formatCurrency(customerPending)}</b>
+                          <button
+                            type="button"
+                            className="customer-delete-button"
+                            onClick={() => deleteCustomer(customer)}
+                          >
+                            Excluir cliente
+                          </button>
                         </div>
                       </article>
                     )
