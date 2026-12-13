@@ -499,9 +499,22 @@ function ClientRegistration() {
 
 		if (signUpError) {
 			setSaving(false)
-			setMessage(signUpError.message.includes('already') || signUpError.message.includes('registered')
-				? 'Este e-mail já possui uma conta. Use a opção Entrar.'
-				: 'Não foi possível criar sua conta. Confira os dados e tente novamente.')
+			console.error('[Loja Maíra] Supabase Auth signUp:', {
+				status: signUpError.status,
+				code: signUpError.code,
+				message: signUpError.message,
+			})
+
+			const errorCode = signUpError.code?.toLowerCase()
+			const errorMessage = signUpError.message.toLowerCase()
+
+			if (signUpError.status === 429 || errorCode === 'over_email_send_rate_limit' || errorMessage.includes('rate limit')) {
+				setMessage('O Supabase bloqueou temporariamente o envio de e-mails. Aguarde alguns minutos e tente novamente.')
+			} else if (errorMessage.includes('already') || errorMessage.includes('registered') || errorMessage.includes('cadastrad')) {
+				setMessage('Este e-mail já possui uma conta. Use a opção Entrar.')
+			} else {
+				setMessage(`Não foi possível criar sua conta: ${signUpError.message}`)
+			}
 			return
 		}
 
@@ -525,6 +538,12 @@ function ClientRegistration() {
 
 		setSaving(false)
 		if (customerError) {
+			console.error('[Loja Maíra] Supabase customers insert:', {
+				code: customerError.code,
+				message: customerError.message,
+				details: customerError.details,
+				hint: customerError.hint,
+			})
 			setMessage(`Não foi possível salvar o cadastro: ${customerError.message}`)
 			return
 		}
