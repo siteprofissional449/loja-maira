@@ -239,10 +239,10 @@ function App() {
 					</button>
 					<a
 						className="desktop-action"
-						href="#admin"
-						aria-label="Área administrativa"
+						href="#conta"
+						aria-label="Cadastro e acesso do cliente"
 					>
-						<Icon name="shield" />
+						<Icon name="user-plus" />
 					</a>
 					<a
 						aria-label={`Carrinho com ${cartCount} itens`}
@@ -441,7 +441,6 @@ function PublicHeader({ cartCount }: { cartCount: number }) {
 				</nav>
 				<div className="header-actions">
 					<a href="#conta" aria-label="Cadastro e acesso do cliente"><Icon name="user-plus" /></a>
-					<a href="#admin" aria-label="Área administrativa" className="admin-header-action"><Icon name="shield" /></a>
 					<a href="#carrinho" aria-label={`Carrinho com ${cartCount} itens`} className="bag-button"><Icon name="bag" /><span>{cartCount}</span></a>
 				</div>
 			</header>
@@ -457,6 +456,7 @@ function PublicFooter() {
 				<a className="brand footer-brand" href="#inicio">M ENCANTOS<span>• ACESSÓRIOS</span></a>
 				<p>Semijoias e acessórios que realçam você.</p>
 				<p>© 2026 M Encantos Acessórios · <a className="developer-credit" href="https://wa.me/5571981822539" target="_blank" rel="noopener noreferrer">Desenvolvido por Rogério Guerra</a></p>
+				<a className="footer-admin" href="#admin">Área administrativa</a>
 			</footer>
 		</>
 	)
