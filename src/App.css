@@ -985,6 +985,57 @@ footer p:last-child {
   font-size: 18px;
 }
 
+.customer-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.customer-row,
+.admin-sale-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid #eeeae5;
+}
+
+.customer-row div,
+.admin-sale-row div {
+  display: grid;
+  gap: 3px;
+}
+
+.customer-row small,
+.admin-sale-row small {
+  color: #858078;
+}
+
+.customer-row b,
+.admin-sale-row b {
+  color: #9a5d48;
+  font-size: 13px;
+}
+
+.admin-sales-layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 18px;
+}
+
+.admin-sale-row {
+  grid-template-columns: minmax(0, 1fr) auto 150px;
+}
+
+.admin-sale-row select {
+  min-height: 38px;
+  border: 1px solid #ddd6ce;
+  background: #fff;
+  color: #282622;
+  padding: 0 8px;
+}
+
 @media (max-width: 620px) {
   .cart-card-filled {
     width: 100%;
@@ -1018,6 +1069,15 @@ footer p:last-child {
   .catalog-button,
   .catalog-secondary {
     width: calc(100% - 12px);
+  }
+
+  .customer-row,
+  .admin-sale-row {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-sale-row select {
+    width: 100%;
   }
 }
 
@@ -1328,6 +1388,24 @@ footer p:last-child {
   .admin-order-row em {
     grid-column: 2 / -1;
   }
+}
+
+.account-card textarea {
+  min-height: 88px;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid #ddd6ce;
+  background: #fbfaf8;
+  padding: 12px 14px;
+  font: inherit;
+  color: #282622;
+}
+
+.customer-registration-message {
+  margin: 12px 0;
+  color: #9a5d48;
+  font-size: 13px;
+  text-align: center;
 }
 
 .whatsapp-button {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import Admin, { type Product } from './Admin'
 import { supabase } from './utils/supabase'
 import './App.css'
@@ -447,9 +447,55 @@ function PublicFooter() {
 	)
 }
 
+function ClientRegistration() {
+	const [saving, setSaving] = useState(false)
+	const [message, setMessage] = useState('')
+
+	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault()
+		const form = event.currentTarget
+		const data = new FormData(form)
+		const fullName = String(data.get('fullName') || '').trim()
+		const phone = String(data.get('phone') || '').trim()
+		const address = String(data.get('address') || '').trim()
+
+		if (!fullName || !phone || !address) {
+			setMessage('Preencha nome, telefone e endereço.')
+			return
+		}
+
+		setSaving(true)
+		setMessage('')
+		const { error } = await supabase
+			.from('customers')
+			.insert({ full_name: fullName, phone, address })
+
+		setSaving(false)
+		if (error) {
+			setMessage('Não foi possível concluir o cadastro. Tente novamente.')
+			return
+		}
+
+		form.reset()
+		setMessage('Cadastro realizado com sucesso!')
+	}
+
+	return (
+		<form className="account-card" onSubmit={handleSubmit}>
+			<p className="eyebrow">Cadastro de cliente</p>
+			<h1>Seus dados</h1>
+			<label>Nome completo<input name="fullName" type="text" placeholder="Seu nome" required /></label>
+			<label>Telefone<input name="phone" type="tel" placeholder="(71) 99999-9999" required /></label>
+			<label>Endereço<textarea name="address" placeholder="Rua, número, bairro e cidade" required /></label>
+			{message && <p className="customer-registration-message">{message}</p>}
+			<button type="submit" disabled={saving}>{saving ? 'Cadastrando...' : 'Cadastrar'}</button>
+		</form>
+	)
+}
+
 function StorePage({ route, products, cart, cartCount, addToCart, removeFromCart, changeQuantity }: { route: string; products: Product[]; cart: CartItem[]; cartCount: number; addToCart: (product: Product) => void; removeFromCart: (productId: number) => void; changeQuantity: (productId: number, quantity: number) => void }) {
 	if (route === 'conta') {
-		return <div className="store"><PublicHeader cartCount={cartCount} /><main className="account-page"><form className="account-card"><p className="eyebrow">Minha conta</p><h1>Entre na sua conta</h1><label>E-mail<input type="email" placeholder="seu@email.com" /></label><label>Senha<input type="password" placeholder="Sua senha" /></label><button type="submit">Entrar</button><a href="#conta">Criar uma conta</a></form></main><PublicFooter /></div>
+		return <div className="store"><PublicHeader cartCount={cartCount} /><main className="account-page"><ClientRegistration /></main><PublicFooter /></div>
 	}
 
 	if (route === 'carrinho') {

@@ -11,6 +11,28 @@ export type Product = {
   source?: 'local' | 'supabase'
 }
 
+export type Customer = {
+  id: number
+  full_name: string
+  phone: string | null
+  address: string | null
+  created_at: string
+}
+
+export type CustomerSale = {
+  id: number
+  order_number: string | null
+  customer_id: number | null
+  customer_name: string | null
+  customer_phone: string | null
+  total: number
+  payment_status: 'pending' | 'paid' | 'failed' | 'refunded'
+  source: 'loja' | 'whatsapp' | 'internet' | 'porta_a_porta'
+  status: string
+  notes: string | null
+  created_at: string
+}
+
 interface AdminProps {
   products: Product[]
   setProducts: (products: Product[]) => void
@@ -19,13 +41,17 @@ interface AdminProps {
 export default function Admin({ products, setProducts }: AdminProps) {
   const [logged, setLogged] = useState(false)
   const [checkingSession, setCheckingSession] = useState(true)
-  const [active, setActive] = useState<'dashboard' | 'products' | 'orders'>('dashboard')
+  const [active, setActive] = useState<'dashboard' | 'products' | 'orders' | 'customers'>('dashboard')
   const [loginError, setLoginError] = useState('')
   const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([])
   const [loadingCategories, setLoadingCategories] = useState(true)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState('')
   const [uploadingImage, setUploadingImage] = useState(false)
+  const [customers, setCustomers] = useState<Customer[]>([])
+  const [customerSales, setCustomerSales] = useState<CustomerSale[]>([])
+  const [loadingCustomers, setLoadingCustomers] = useState(true)
+  const [customerSearch, setCustomerSearch] = useState('')
 
   async function checkAdminSession() {
     const { data: { session } } = await supabase.auth.getSession()
@@ -77,6 +103,37 @@ export default function Admin({ products, setProducts }: AdminProps) {
     }
 
     loadCategories()
+  }, [logged])
+
+  useEffect(() => {
+    if (!logged) return
+
+    async function loadCustomerData() {
+      setLoadingCustomers(true)
+
+      const [customersResult, salesResult] = await Promise.all([
+        supabase
+          .from('customers')
+          .select('id, full_name, phone, address, created_at')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('orders')
+          .select('id, order_number, customer_id, customer_name, customer_phone, total, payment_status, source, status, notes, created_at')
+          .order('created_at', { ascending: false }),
+      ])
+
+      if (!customersResult.error && customersResult.data) {
+        setCustomers(customersResult.data as Customer[])
+      }
+
+      if (!salesResult.error && salesResult.data) {
+        setCustomerSales(salesResult.data as CustomerSale[])
+      }
+
+      setLoadingCustomers(false)
+    }
+
+    loadCustomerData()
   }, [logged])
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
@@ -323,6 +380,72 @@ export default function Admin({ products, setProducts }: AdminProps) {
     return null
   }
 
+  async function createSale(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const customerId = Number(data.get('customerId'))
+    const total = Number(String(data.get('total')).replace(',', '.'))
+    const source = String(data.get('source')) as CustomerSale['source']
+    const paymentStatus = String(data.get('paymentStatus')) as CustomerSale['payment_status']
+    const notes = String(data.get('notes') || '').trim()
+
+    const customer = customers.find((item) => item.id === customerId)
+    if (!customer) {
+      setLoginError('Selecione um cliente cadastrado.')
+      return
+    }
+
+    if (!Number.isFinite(total) || total < 0) {
+      setLoginError('Informe um valor de venda válido.')
+      return
+    }
+
+    const orderNumber = `LM-${Date.now()}`
+    const { data: created, error } = await supabase
+      .from('orders')
+      .insert({
+        order_number: orderNumber,
+        customer_id: customer.id,
+        customer_name: customer.full_name,
+        customer_phone: customer.phone,
+        shipping_address: customer.address ? { address: customer.address } : null,
+        source,
+        payment_status: paymentStatus,
+        status: 'confirmed',
+        subtotal: total,
+        shipping_total: 0,
+        discount_total: 0,
+        total,
+        notes: notes || null,
+      })
+      .select('id, order_number, customer_id, customer_name, customer_phone, total, payment_status, source, status, notes, created_at')
+      .single()
+
+    if (error || !created) {
+      setLoginError(`Não foi possível registrar a venda: ${error?.message || 'erro desconhecido'}`)
+      return
+    }
+
+    setCustomerSales((current) => [created as CustomerSale, ...current])
+    form.reset()
+    setLoginError('')
+  }
+
+  async function updateSalePayment(saleId: number, paymentStatus: CustomerSale['payment_status']) {
+    const { error } = await supabase
+      .from('orders')
+      .update({ payment_status: paymentStatus })
+      .eq('id', saleId)
+
+    if (error) {
+      setLoginError(`Não foi possível atualizar o pagamento: ${error.message}`)
+      return
+    }
+
+    setCustomerSales((current) => current.map((sale) => sale.id === saleId ? { ...sale, payment_status: paymentStatus } : sale))
+  }
+
   if (checkingSession) {
     return (
       <main className="admin-login-page">
@@ -363,6 +486,21 @@ export default function Admin({ products, setProducts }: AdminProps) {
     return sum + (Number.isFinite(value) ? value : 0)
   }, 0)
 
+  const paidTotal = customerSales
+    .filter((sale) => sale.payment_status === 'paid')
+    .reduce((sum, sale) => sum + Number(sale.total || 0), 0)
+  const pendingTotal = customerSales
+    .filter((sale) => sale.payment_status === 'pending')
+    .reduce((sum, sale) => sum + Number(sale.total || 0), 0)
+  const formatCurrency = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
+  const filteredCustomers = customers.filter((customer) => {
+    const search = customerSearch.toLowerCase().trim()
+    return !search
+      || customer.full_name.toLowerCase().includes(search)
+      || (customer.phone || '').toLowerCase().includes(search)
+      || (customer.address || '').toLowerCase().includes(search)
+  })
+
   return (
     <main className="admin-shell">
       <aside className="admin-sidebar">
@@ -370,6 +508,7 @@ export default function Admin({ products, setProducts }: AdminProps) {
         <nav>
           <button className={active === 'dashboard' ? 'active' : ''} onClick={() => setActive('dashboard')}>Visão geral</button>
           <button className={active === 'products' ? 'active' : ''} onClick={() => setActive('products')}>Produtos</button>
+          <button className={active === 'customers' ? 'active' : ''} onClick={() => setActive('customers')}>Clientes</button>
           <button className={active === 'orders' ? 'active' : ''} onClick={() => setActive('orders')}>Pedidos</button>
         </nav>
         <button className="admin-logout" onClick={logout}>Sair da área administrativa</button>
@@ -381,9 +520,9 @@ export default function Admin({ products, setProducts }: AdminProps) {
             <div className="admin-heading"><div><p className="eyebrow">Painel</p><h1>Visão geral</h1></div><a href="#inicio">Ver loja</a></div>
             <div className="admin-stat-grid">
               <article><span>Produtos cadastrados</span><strong>{products.length}</strong></article>
-              <article><span>Pedidos hoje</span><strong>8</strong></article>
+              <article><span>Total de clientes</span><strong>{customers.length}</strong></article>
               <article><span>Valor em catálogo</span><strong>R$ {total.toFixed(2).replace('.', ',')}</strong></article>
-              <article><span>Visitas hoje</span><strong>124</strong></article>
+              <article><span>Total a receber</span><strong>{formatCurrency(pendingTotal)}</strong></article>
             </div>
             <div className="admin-card"><h2>Produtos recentes</h2>{products.slice(-4).reverse().map((product) => <div className="admin-product-row" key={product.id}><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.category}</small></span><b>{product.price}</b></div>)}</div>
           </>
@@ -409,8 +548,121 @@ export default function Admin({ products, setProducts }: AdminProps) {
           </>
         )}
 
+        {active === 'customers' && (
+          <>
+            <div className="admin-heading">
+              <div><p className="eyebrow">Cadastro</p><h1>Clientes</h1></div>
+              <strong>{customers.length} cliente(s)</strong>
+            </div>
+            <div className="admin-card">
+              <label>Pesquisar
+                <input
+                  type="search"
+                  value={customerSearch}
+                  onChange={(event) => setCustomerSearch(event.target.value)}
+                  placeholder="Nome, telefone ou endereço"
+                />
+              </label>
+              {loadingCustomers ? (
+                <p>Carregando clientes...</p>
+              ) : filteredCustomers.length === 0 ? (
+                <p>Nenhum cliente encontrado.</p>
+              ) : (
+                <div className="customer-list">
+                  {filteredCustomers.map((customer) => {
+                    const sales = customerSales.filter((sale) => sale.customer_id === customer.id)
+                    const customerPending = sales
+                      .filter((sale) => sale.payment_status === 'pending')
+                      .reduce((sum, sale) => sum + Number(sale.total || 0), 0)
+                    return (
+                      <article className="customer-row" key={customer.id}>
+                        <div>
+                          <strong>{customer.full_name}</strong>
+                          <small>{customer.phone || 'Telefone não informado'}</small>
+                          <small>{customer.address || 'Endereço não informado'}</small>
+                        </div>
+                        <div>
+                          <span>{sales.length} compra(s)</span>
+                          <b>Pendente: {formatCurrency(customerPending)}</b>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
         {active === 'orders' && (
-          <><div className="admin-heading"><div><p className="eyebrow">Vendas</p><h1>Pedidos</h1></div></div><div className="admin-card"><div className="admin-order-row"><span>#1008</span><strong>Maria Silva</strong><b>R$ 219,90</b><em>Pago</em></div><div className="admin-order-row"><span>#1007</span><strong>Ana Souza</strong><b>R$ 129,90</b><em>Pago</em></div><div className="admin-order-row"><span>#1006</span><strong>Juliana Lima</strong><b>R$ 349,90</b><em>Pendente</em></div></div></>
+          <>
+            <div className="admin-heading">
+              <div><p className="eyebrow">Financeiro</p><h1>Vendas e pagamentos</h1></div>
+            </div>
+            <div className="admin-stat-grid">
+              <article><span>Recebido</span><strong>{formatCurrency(paidTotal)}</strong></article>
+              <article><span>Total a receber</span><strong>{formatCurrency(pendingTotal)}</strong></article>
+              <article><span>Vendas registradas</span><strong>{customerSales.length}</strong></article>
+            </div>
+            <div className="admin-sales-layout">
+              <form className="admin-card admin-product-form" onSubmit={createSale}>
+                <h2>Nova venda</h2>
+                <label>Cliente
+                  <select name="customerId" required disabled={loadingCustomers}>
+                    <option value="">Selecione um cliente</option>
+                    {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.full_name}</option>)}
+                  </select>
+                </label>
+                <label>Valor da venda
+                  <input name="total" inputMode="decimal" placeholder="199,90" required />
+                </label>
+                <label>Tipo de venda
+                  <select name="source" defaultValue="internet">
+                    <option value="internet">Venda pela internet</option>
+                    <option value="porta_a_porta">Venda porta a porta</option>
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="loja">Loja</option>
+                  </select>
+                </label>
+                <label>Situação do pagamento
+                  <select name="paymentStatus" defaultValue="pending">
+                    <option value="pending">Pendente</option>
+                    <option value="paid">Pago</option>
+                    <option value="failed">Falhou</option>
+                    <option value="refunded">Reembolsado</option>
+                  </select>
+                </label>
+                <label>Observações
+                  <input name="notes" placeholder="Opcional" />
+                </label>
+                {loginError && <p className="admin-error">{loginError}</p>}
+                <button className="admin-primary" type="submit">Registrar venda</button>
+              </form>
+
+              <div className="admin-card">
+                <h2>Histórico de vendas</h2>
+                {customerSales.length === 0 ? <p>Nenhuma venda registrada.</p> : customerSales.map((sale) => (
+                  <article className="admin-sale-row" key={sale.id}>
+                    <div>
+                      <strong>{sale.customer_name || 'Cliente não identificado'}</strong>
+                      <small>{sale.order_number || `Venda #${sale.id}`} · {sale.source === 'porta_a_porta' ? 'Porta a porta' : sale.source === 'internet' ? 'Internet' : sale.source}</small>
+                    </div>
+                    <b>{formatCurrency(Number(sale.total))}</b>
+                    <select
+                      aria-label={`Pagamento da venda ${sale.order_number || sale.id}`}
+                      value={sale.payment_status}
+                      onChange={(event) => updateSalePayment(sale.id, event.target.value as CustomerSale['payment_status'])}
+                    >
+                      <option value="pending">Pendente</option>
+                      <option value="paid">Pago</option>
+                      <option value="failed">Falhou</option>
+                      <option value="refunded">Reembolsado</option>
+                    </select>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </>
         )}
       </section>
     </main>
