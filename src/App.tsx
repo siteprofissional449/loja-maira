@@ -6,7 +6,7 @@ import './App.css'
 function Icon({
 	name,
 }: {
-	name: 'search' | 'user' | 'bag' | 'heart' | 'arrow' | 'menu'
+	name: 'search' | 'user' | 'user-plus' | 'shield' | 'bag' | 'heart' | 'arrow' | 'menu'
 }) {
 	const paths = {
 		search: (
@@ -19,6 +19,20 @@ function Icon({
 			<>
 				<circle cx="12" cy="8" r="4" />
 				<path d="M4.5 21a7.5 7.5 0 0 1 15 0" />
+			</>
+		),
+		'user-plus': (
+			<>
+				<circle cx="9" cy="8" r="4" />
+				<path d="M2.5 21a6.5 6.5 0 0 1 13 0" />
+				<path d="M18 8v6" />
+				<path d="M15 11h6" />
+			</>
+		),
+		shield: (
+			<>
+				<path d="M12 2l8 4v6c0 6-4 10-8 10S4 12 4 8V6l8-4z" />
+				<path d="M12 2v10" />
 			</>
 		),
 		bag: (
@@ -228,7 +242,7 @@ function App() {
 						href="#admin"
 						aria-label="Área administrativa"
 					>
-						<Icon name="user" />
+						<Icon name="shield" />
 					</a>
 					<a
 						aria-label={`Carrinho com ${cartCount} itens`}
@@ -426,7 +440,8 @@ function PublicHeader({ cartCount }: { cartCount: number }) {
 					<a className="sale-link" href="#sale">Sale</a>
 				</nav>
 				<div className="header-actions">
-					<a href="#conta" aria-label="Minha conta"><Icon name="user" /></a>
+					<a href="#conta" aria-label="Cadastro e acesso do cliente"><Icon name="user-plus" /></a>
+					<a href="#admin" aria-label="Área administrativa" className="admin-header-action"><Icon name="shield" /></a>
 					<a href="#carrinho" aria-label={`Carrinho com ${cartCount} itens`} className="bag-button"><Icon name="bag" /><span>{cartCount}</span></a>
 				</div>
 			</header>
@@ -448,48 +463,127 @@ function PublicFooter() {
 }
 
 function ClientRegistration() {
+	const [mode, setMode] = useState<'register' | 'login'>('register')
 	const [saving, setSaving] = useState(false)
 	const [message, setMessage] = useState('')
+	const [registered, setRegistered] = useState(false)
 
-	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+	async function handleRegister(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault()
 		const form = event.currentTarget
 		const data = new FormData(form)
 		const fullName = String(data.get('fullName') || '').trim()
 		const phone = String(data.get('phone') || '').trim()
 		const address = String(data.get('address') || '').trim()
+		const email = String(data.get('email') || '').trim().toLowerCase()
+		const password = String(data.get('password') || '')
 
-		if (!fullName || !phone || !address) {
-			setMessage('Preencha nome, telefone e endereço.')
+		if (!fullName || !phone || !address || !email || password.length < 6) {
+			setMessage('Preencha todos os dados. A senha deve ter pelo menos 6 caracteres.')
 			return
 		}
 
 		setSaving(true)
 		setMessage('')
-		const { error } = await supabase
+
+		const { data: authData, error: signUpError } = await supabase.auth.signUp({
+			email,
+			password,
+			options: { data: { full_name: fullName } },
+		})
+
+		if (signUpError) {
+			setSaving(false)
+			setMessage(signUpError.message.includes('already') || signUpError.message.includes('registered')
+				? 'Este e-mail já possui uma conta. Use a opção Entrar.'
+				: 'Não foi possível criar sua conta. Confira os dados e tente novamente.')
+			return
+		}
+
+		if (authData.user?.identities && authData.user.identities.length === 0) {
+			setSaving(false)
+			setMode('login')
+			setMessage('Este e-mail já possui uma conta. Use sua senha para entrar.')
+			return
+		}
+
+		const userId = authData.session?.user?.id || null
+		const { error: customerError } = await supabase
 			.from('customers')
-			.insert({ full_name: fullName, phone, address })
+			.insert({
+				full_name: fullName,
+				phone,
+				address,
+				email,
+				user_id: userId,
+			})
 
 		setSaving(false)
-		if (error) {
-			setMessage('Não foi possível concluir o cadastro. Tente novamente.')
+		if (customerError) {
+			setMessage(`Não foi possível salvar o cadastro: ${customerError.message}`)
 			return
 		}
 
 		form.reset()
-		setMessage('Cadastro realizado com sucesso!')
+		setRegistered(true)
+		setMode('login')
+		setMessage(authData.session
+			? 'Cadastro concluído! Sua conta já está pronta.'
+			: 'Cadastro concluído! Confirme o e-mail, caso solicitado, e entre na loja.')
+	}
+
+	async function handleLogin(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault()
+		const form = event.currentTarget
+		const data = new FormData(form)
+		const email = String(data.get('email') || '').trim().toLowerCase()
+		const password = String(data.get('password') || '')
+
+		setSaving(true)
+		setMessage('')
+		const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password })
+		setSaving(false)
+
+		if (error || !authData.user) {
+			setMessage(error?.code === 'email_not_confirmed'
+				? 'Confirme o e-mail cadastrado antes de entrar.'
+				: 'E-mail ou senha incorretos.')
+			return
+		}
+
+		window.location.hash = 'inicio'
 	}
 
 	return (
-		<form className="account-card" onSubmit={handleSubmit}>
-			<p className="eyebrow">Cadastro de cliente</p>
-			<h1>Seus dados</h1>
-			<label>Nome completo<input name="fullName" type="text" placeholder="Seu nome" required /></label>
-			<label>Telefone<input name="phone" type="tel" placeholder="(71) 99999-9999" required /></label>
-			<label>Endereço<textarea name="address" placeholder="Rua, número, bairro e cidade" required /></label>
-			{message && <p className="customer-registration-message">{message}</p>}
-			<button type="submit" disabled={saving}>{saving ? 'Cadastrando...' : 'Cadastrar'}</button>
-		</form>
+		<div className="account-card customer-account-card">
+			<div className="account-tabs" role="tablist" aria-label="Acesso de cliente">
+				<button type="button" className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setMessage('') }}>Cadastrar</button>
+				<button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setMessage('') }}>Entrar</button>
+			</div>
+
+			{mode === 'register' ? (
+				<form onSubmit={handleRegister}>
+					<p className="eyebrow">Cadastro de cliente</p>
+					<h1>Seus dados</h1>
+					<label>Nome completo<input name="fullName" type="text" placeholder="Seu nome" autoComplete="name" required /></label>
+					<label>Telefone<input name="phone" type="tel" placeholder="(71) 99999-9999" autoComplete="tel" required /></label>
+					<label>E-mail<input name="email" type="email" placeholder="seu@email.com" autoComplete="email" required /></label>
+					<label>Senha<input name="password" type="password" placeholder="Mínimo de 6 caracteres" autoComplete="new-password" minLength={6} required /></label>
+					<label>Endereço<textarea name="address" placeholder="Rua, número, bairro e cidade" autoComplete="street-address" required /></label>
+					{message && <p className="customer-registration-message">{message}</p>}
+					<button type="submit" disabled={saving}>{saving ? 'Cadastrando...' : 'Cadastrar'}</button>
+				</form>
+			) : (
+				<form onSubmit={handleLogin}>
+					<p className="eyebrow">Minha conta</p>
+					<h1>Entrar na loja</h1>
+					<label>E-mail<input name="email" type="email" placeholder="seu@email.com" autoComplete="email" required /></label>
+					<label>Senha<input name="password" type="password" placeholder="Sua senha" autoComplete="current-password" required /></label>
+					{message && <p className="customer-registration-message">{message}</p>}
+					<button type="submit" disabled={saving}>{saving ? 'Entrando...' : registered ? 'Entrar na loja' : 'Entrar'}</button>
+				</form>
+			)}
+		</div>
 	)
 }
 
