@@ -985,6 +985,42 @@ footer p:last-child {
   font-size: 18px;
 }
 
+@media (max-width: 620px) {
+  .cart-card-filled {
+    width: 100%;
+  }
+
+  .cart-card {
+    padding: 28px 16px;
+  }
+
+  .cart-item {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .cart-item img {
+    width: 64px;
+    height: 64px;
+  }
+
+  .cart-quantity {
+    grid-column: 1;
+    width: 96px;
+  }
+
+  .cart-remove {
+    grid-column: 2;
+    justify-self: end;
+    min-height: 40px;
+  }
+
+  .catalog-button,
+  .catalog-secondary {
+    width: calc(100% - 12px);
+  }
+}
+
 .admin-file-input {
   height: auto !important;
   padding: 10px !important;

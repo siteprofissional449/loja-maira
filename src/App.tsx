@@ -54,11 +54,28 @@ function Icon({
 
 type CartItem = Product & { quantity: number }
 
+function parseCartPrice(price: string) {
+	const clean = price.replace(/R\$|\s/gi, '').trim()
+	if (!clean) return 0
+
+	const normalized = clean.includes(',')
+		? clean.replace(/\./g, '').replace(',', '.')
+		: clean.replace(/,/g, '.')
+
+	const value = Number(normalized)
+	return Number.isFinite(value) ? value : 0
+}
+
 function App() {
 	const [cart, setCart] = useState<CartItem[]>(() => {
 		try {
 			const saved = localStorage.getItem('mencantos-cart')
-			return saved ? JSON.parse(saved) : []
+			const parsed = saved ? JSON.parse(saved) : []
+			if (!Array.isArray(parsed)) return []
+
+			return parsed
+				.filter((item) => item && typeof item.id === 'number' && typeof item.name === 'string')
+				.map((item) => ({ ...item, quantity: Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1 }))
 		} catch {
 			return []
 		}
@@ -137,11 +154,12 @@ function App() {
 	}
 
 	const changeQuantity = (productId: number, quantity: number) => {
-		if (quantity < 1) {
+		if (!Number.isFinite(quantity) || quantity < 1) {
 			removeFromCart(productId)
 			return
 		}
-		setCart((current) => current.map((item) => item.id === productId ? { ...item, quantity } : item))
+		const safeQuantity = Math.min(99, Math.floor(quantity))
+		setCart((current) => current.map((item) => item.id === productId ? { ...item, quantity: safeQuantity } : item))
 	}
 
 	useEffect(() => {
@@ -212,14 +230,14 @@ function App() {
 					>
 						<Icon name="user" />
 					</a>
-					<button
-						type="button"
+					<a
 						aria-label={`Carrinho com ${cartCount} itens`}
 						className="bag-button"
+						href="#carrinho"
 					>
 						<Icon name="bag" />
 						<span>{cartCount}</span>
-					</button>
+					</a>
 				</div>
 
 				{searchOpen && (
@@ -435,9 +453,15 @@ function StorePage({ route, products, cart, cartCount, addToCart, removeFromCart
 	}
 
 	if (route === 'carrinho') {
-		const parsePrice = (price: string) => Number(price.replace('R$ ', '').replace('.', '').replace(',', '.'))
-		const total = cart.reduce((sum, item) => sum + parsePrice(item.price) * item.quantity, 0)
-		const message = encodeURIComponent(`Olá! Gostaria de finalizar meu pedido:\n${cart.map((item) => `${item.quantity}x ${item.name} - ${item.price}`).join('\n')}\nTotal: R$ ${total.toFixed(2).replace('.', ',')}`)
+		const total = cart.reduce((sum, item) => sum + parseCartPrice(item.price) * item.quantity, 0)
+		const formatCurrency = (value: number) => new Intl.NumberFormat('pt-BR', {
+			style: 'currency',
+			currency: 'BRL',
+		}).format(value)
+		const message = encodeURIComponent(`Olá! Gostaria de finalizar meu pedido:\n${cart.map((item) => {
+			const subtotal = parseCartPrice(item.price) * item.quantity
+			return `${item.quantity}x ${item.name} — ${formatCurrency(subtotal)} (${item.price} cada)`
+		}).join('\n')}\n\nTotal: ${formatCurrency(total)}`)
 
 		return (
 			<div className="store">
@@ -467,8 +491,8 @@ function StorePage({ route, products, cart, cartCount, addToCart, removeFromCart
 										</article>
 									))}
 								</div>
-								<div className="cart-total"><span>Total</span><strong>R$ {total.toFixed(2).replace('.', ',')}</strong></div>
-								<a className="catalog-button" href={`https://wa.me/5571993002557?text=${message}`} target="_blank" rel="noreferrer">Finalizar pelo WhatsApp</a>
+								<div className="cart-total"><span>Total</span><strong>{formatCurrency(total)}</strong></div>
+								<a className="catalog-button" href={`https://wa.me/5571993002557?text=${message}`} target="_blank" rel="noopener noreferrer">Finalizar pelo WhatsApp</a>
 								<a className="catalog-secondary" href="#novidades">Continuar comprando</a>
 							</>
 						)}
