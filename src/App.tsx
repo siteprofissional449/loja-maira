@@ -164,10 +164,6 @@ function App() {
 
 	return (
 		<div className="store">
-			<div className="announcement">
-				Frete grátis para todo o Brasil em compras acima de R$ 299
-			</div>
-
 			<header className="header">
 				<button
 					className="menu-button"
@@ -377,7 +373,7 @@ function App() {
 					M ENCANTOS<span>• ACESSÓRIOS</span>
 				</a>
 				<p>Semijoias e acessórios que realçam você.</p>
-				<p>© 2026 M Encantos Acessórios</p>
+				<p>© 2026 M Encantos Acessórios · <a className="developer-credit" href="https://wa.me/5571981822539" target="_blank" rel="noopener noreferrer">Desenvolvido por Rogério Guerra</a></p>
 				<a className="footer-admin" href="#admin">Área administrativa</a>
 			</footer>
 		</div>
@@ -401,7 +397,6 @@ function WhatsAppButton() {
 function PublicHeader({ cartCount }: { cartCount: number }) {
 	return (
 		<>
-			<div className="announcement">Frete grátis para todo o Brasil em compras acima de R$ 299</div>
 			<header className="header">
 				<a className="brand" href="#inicio">M ENCANTOS<span>• ACESSÓRIOS</span></a>
 				<nav className="nav" aria-label="Navegação principal">
@@ -428,7 +423,7 @@ function PublicFooter() {
 			<footer>
 				<a className="brand footer-brand" href="#inicio">M ENCANTOS<span>• ACESSÓRIOS</span></a>
 				<p>Semijoias e acessórios que realçam você.</p>
-				<p>© 2026 M Encantos Acessórios</p>
+				<p>© 2026 M Encantos Acessórios · <a className="developer-credit" href="https://wa.me/5571981822539" target="_blank" rel="noopener noreferrer">Desenvolvido por Rogério Guerra</a></p>
 			</footer>
 		</>
 	)

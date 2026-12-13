@@ -43,17 +43,6 @@ body {
   color: #282622;
 }
 
-.announcement {
-  height: 34px;
-  display: grid;
-  place-items: center;
-  background: #6f4d3e;
-  color: #fff;
-  font-size: 11px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
 .header {
   height: 78px;
   padding: 0 4.5%;
@@ -516,6 +505,17 @@ footer p {
 
 footer p:last-child {
   text-align: right;
+}
+
+.developer-credit {
+  color: inherit;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.developer-credit:hover,
+.developer-credit:focus-visible {
+  color: #b08a78;
 }
 
 .footer-brand {
@@ -1060,10 +1060,6 @@ footer p:last-child {
 }
 
 @media (max-width: 620px) {
-  .announcement {
-    height: 30px;
-    font-size: 8px;
-  }
   .header {
     grid-template-columns: 52px 1fr 52px;
   }
