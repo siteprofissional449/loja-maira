@@ -452,7 +452,7 @@ body {
 }
 
 .editorial-image {
-  background: url('https://images.pexels.com/photos/39089254/pexels-photo-39089254.jpeg?auto=compress&cs=tinysrgb&w=1200')
+  background: url('./assets/favoritos-estacao.jpg')
       center 35%/cover;
   position: relative;
 }
